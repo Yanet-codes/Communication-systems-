@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { CarrierRecoveryPanel } from './components/CarrierRecoveryPanel';
 import { Chapter1Lab } from './components/chapter1/Chapter1Lab';
+import { FmLab } from './components/FmLab';
 import { ComparisonPanel } from './components/ComparisonPanel';
 import { ControlDeck } from './components/ControlDeck';
 import { DetectorSchematic } from './components/DetectorSchematic';
@@ -26,11 +27,13 @@ import {
 import { SignalData } from './dsp/signalTypes';
 import { ModulationMode, SimulationParams, SsbSideband } from './dsp/types';
 
-type ActiveSection = 'chapter1' | 'simulator' | 'channel' | 'comparison' | 'experiments' | 'theory';
+type ActiveSection = 'chapter1' | 'simulator' | 'chapter3' | 'channel' | 'comparison' | 'experiments' | 'theory';
 
 export default function App() {
   const [params, setParams] = useState<SimulationParams>(DEFAULT_PARAMS);
   const [activeSection, setActiveSection] = useState<ActiveSection>('simulator');
+
+  const [fmResetKey, setFmResetKey] = useState(0);
 
   // Shared Chapter 1 signal state (original samples remain untouched by downstream stages)
   const [chapter1Signal, setChapter1Signal] = useState<SignalData>(() =>
@@ -207,6 +210,7 @@ export default function App() {
   }, [chapter1Signal, params]);
 
   const handleResetAll = useCallback(() => {
+    setFmResetKey((k) => k + 1);
     setParams(DEFAULT_PARAMS);
     setCyclesVisible(2);
     setPanOffsetS(0);
@@ -697,6 +701,7 @@ export default function App() {
   const navTabs = [
     { id: 'chapter1', label: 'Ch 1 · Signals' },
     { id: 'simulator', label: 'Ch 2 · AM Lab' },
+    { id: 'chapter3', label: 'Ch 3 · Angle Mod' },
     { id: 'channel', label: 'Practical Channel Effects' },
     { id: 'comparison', label: 'Comparison' },
     { id: 'experiments', label: 'Experiments' },
@@ -769,6 +774,16 @@ export default function App() {
             onSendToCommSystem={handleSendToCommSystem}
             commSystemOutput={sim}
             isSignalConnectedToComm={params.messageSource === 'chapter1-handoff'}
+          />
+        ) : activeSection === 'chapter3' ? (
+          <FmLab
+            key={fmResetKey}
+            chapter2Signals={{
+              am: activeMessageAm,
+              fm: activeMessageFm,
+              ac: params.ac,
+              fc: params.fc,
+            }}
           />
         ) : activeSection === 'channel' ? (
           <PracticalChannelTab
