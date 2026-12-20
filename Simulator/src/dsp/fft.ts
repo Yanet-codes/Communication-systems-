@@ -1,19 +1,23 @@
+/**
+ * Exact Arbitrary-Length FFT / IFFT Engine (Radix-2 Cooley-Tukey + Bluestein Chirp-Z)
+ * Guarantees exact N-point DFT/IDFT without silent truncation or altered sample counts.
+ */
+
 export interface ComplexArray {
   re: Float64Array;
   im: Float64Array;
 }
 
-export function nextPow2(n: number): number {
+export type WindowType = 'rect' | 'hann' | 'hamming' | 'blackman';
+
+function nextPow2(n: number): number {
   let p = 1;
   while (p < n) p <<= 1;
   return p;
 }
 
-/**
- * In-place iterative Radix-2 Cooley-Tukey FFT.
- * Length N must be a power of 2.
- */
-export function fft(re: Float64Array, im: Float64Array, inverse = false): void {
+/** In-place Radix-2 Cooley-Tukey FFT on power-of-2 length arrays */
+export function radix2Fft(re: Float64Array, im: Float64Array, inverse = false): void {
   const n = re.length;
   if (n <= 1) return;
 
@@ -27,39 +31,37 @@ export function fft(re: Float64Array, im: Float64Array, inverse = false): void {
     }
     j ^= bit;
     if (i < j) {
-      const tmpRe = re[i];
+      const tr = re[i];
+      const ti = im[i];
       re[i] = re[j];
-      re[j] = tmpRe;
-      const tmpIm = im[i];
       im[i] = im[j];
-      im[j] = tmpIm;
+      re[j] = tr;
+      im[j] = ti;
     }
   }
 
   const sign = inverse ? 1 : -1;
   for (let len = 2; len <= n; len <<= 1) {
-    const half = len >> 1;
-    const angleStep = (sign * 2 * Math.PI) / len;
-    const wStepRe = Math.cos(angleStep);
-    const wStepIm = Math.sin(angleStep);
-
-    for (let start = 0; start < n; start += len) {
+    const halfLen = len >> 1;
+    const angle = (sign * 2 * Math.PI) / len;
+    const wLenRe = Math.cos(angle);
+    const wLenIm = Math.sin(angle);
+    for (let i = 0; i < n; i += len) {
       let wRe = 1;
       let wIm = 0;
-      for (let k = 0; k < half; k++) {
-        const idxEven = start + k;
-        const idxOdd = idxEven + half;
+      for (let k = 0; k < halfLen; k++) {
+        const uRe = re[i + k];
+        const uIm = im[i + k];
+        const vRe = re[i + k + halfLen] * wRe - im[i + k + halfLen] * wIm;
+        const vIm = re[i + k + halfLen] * wIm + im[i + k + halfLen] * wRe;
 
-        const oddRe = re[idxOdd] * wRe - im[idxOdd] * wIm;
-        const oddIm = re[idxOdd] * wIm + im[idxOdd] * wRe;
+        re[i + k] = uRe + vRe;
+        im[i + k] = uIm + vIm;
+        re[i + k + halfLen] = uRe - vRe;
+        im[i + k + halfLen] = uIm - vIm;
 
-        re[idxOdd] = re[idxEven] - oddRe;
-        im[idxOdd] = im[idxEven] - oddIm;
-        re[idxEven] += oddRe;
-        im[idxEven] += oddIm;
-
-        const nextWRe = wRe * wStepRe - wIm * wStepIm;
-        wIm = wRe * wStepIm + wIm * wStepRe;
+        const nextWRe = wRe * wLenRe - wIm * wLenIm;
+        wIm = wRe * wLenIm + wIm * wLenRe;
         wRe = nextWRe;
       }
     }
@@ -73,213 +75,331 @@ export function fft(re: Float64Array, im: Float64Array, inverse = false): void {
   }
 }
 
-/**
- * Computes the numerical Hilbert transform of a periodic real-valued buffer
- * whose length N is a power of 2 via frequency-domain phase shifting:
- * H{X}(k) = -j * sgn(k) * X(k).
- */
-export function hilbertTransformPeriodic(input: Float64Array): Float64Array {
-  const n = input.length;
-  const re = new Float64Array(n);
-  const im = new Float64Array(n);
-  re.set(input);
+/** Exact Bluestein FFT for arbitrary length N */
+export function fft(reIn: Float64Array, imIn?: Float64Array, inverse = false): ComplexArray {
+  const n = reIn.length;
+  if (n === 0) return { re: new Float64Array(0), im: new Float64Array(0) };
 
-  fft(re, im, false);
-
-  re[0] = 0;
-  im[0] = 0;
-  const half = n >> 1;
-  re[half] = 0;
-  im[half] = 0;
-
-  for (let k = 1; k < half; k++) {
-    const a = re[k];
-    const b = im[k];
-    re[k] = b;
-    im[k] = -a;
+  // Fast path if n is power of 2
+  if ((n & (n - 1)) === 0) {
+    const re = new Float64Array(reIn);
+    const im = imIn ? new Float64Array(imIn) : new Float64Array(n);
+    radix2Fft(re, im, inverse);
+    return { re, im };
   }
 
-  for (let k = half + 1; k < n; k++) {
-    const a = re[k];
-    const b = im[k];
-    re[k] = -b;
-    im[k] = a;
+  // Bluestein's algorithm for arbitrary N
+  const m = nextPow2(2 * n + 1);
+  const cosTable = new Float64Array(n);
+  const sinTable = new Float64Array(n);
+  const sign = inverse ? 1 : -1;
+
+  for (let i = 0; i < n; i++) {
+    const angle = (sign * Math.PI * ((i * i) % (2 * n))) / n;
+    cosTable[i] = Math.cos(angle);
+    sinTable[i] = Math.sin(angle);
   }
 
-  fft(re, im, true);
-  return re;
+  const aRe = new Float64Array(m);
+  const aIm = new Float64Array(m);
+  const bRe = new Float64Array(m);
+  const bIm = new Float64Array(m);
+
+  for (let i = 0; i < n; i++) {
+    const xr = reIn[i];
+    const xi = imIn ? imIn[i] : 0;
+    const cr = cosTable[i];
+    const si = sinTable[i];
+    aRe[i] = xr * cr - xi * si;
+    aIm[i] = xr * si + xi * cr;
+  }
+
+  bRe[0] = cosTable[0];
+  bIm[0] = -sinTable[0];
+  for (let i = 1; i < n; i++) {
+    bRe[i] = cosTable[i];
+    bIm[i] = -sinTable[i];
+    bRe[m - i] = cosTable[i];
+    bIm[m - i] = -sinTable[i];
+  }
+
+  radix2Fft(aRe, aIm, false);
+  radix2Fft(bRe, bIm, false);
+
+  const cRe = new Float64Array(m);
+  const cIm = new Float64Array(m);
+  for (let i = 0; i < m; i++) {
+    cRe[i] = aRe[i] * bRe[i] - aIm[i] * bIm[i];
+    cIm[i] = aRe[i] * bIm[i] + aIm[i] * bRe[i];
+  }
+
+  radix2Fft(cRe, cIm, true);
+
+  const outRe = new Float64Array(n);
+  const outIm = new Float64Array(n);
+  const scale = inverse ? 1 / n : 1;
+  for (let i = 0; i < n; i++) {
+    const cr = cosTable[i];
+    const si = sinTable[i];
+    outRe[i] = (cRe[i] * cr - cIm[i] * si) * scale;
+    outIm[i] = (cRe[i] * si + cIm[i] * cr) * scale;
+  }
+
+  return { re: outRe, im: outIm };
 }
 
-/**
- * Computes the numerical Hilbert transform for an arbitrary-length real signal.
- * Pads to next power of 2 (with DC preserved separately as 0 in Hilbert output),
- * applies H{X}(f) = -j * sgn(f) * X(f), and returns length equal to input.length.
- */
-export function hilbertTransformSignal(input: Float64Array): Float64Array {
-  const n = input.length;
-  if (n === 0) return new Float64Array(0);
-  const nPow2 = nextPow2(n);
-  const padded = new Float64Array(nPow2);
-  padded.set(input);
-  const fullHilbert = hilbertTransformPeriodic(padded);
-  return fullHilbert.subarray(0, n);
+export function ifft(reIn: Float64Array, imIn: Float64Array): ComplexArray {
+  return fft(reIn, imIn, true);
+}
+
+export function applyWindow(
+  samples: Float64Array,
+  windowType: WindowType
+): { windowed: Float64Array; coherentGain: number; enbwFactor: number; sumW2: number } {
+  const n = samples.length;
+  const windowed = new Float64Array(n);
+  if (windowType === 'rect' || n <= 1) {
+    windowed.set(samples);
+    return { windowed, coherentGain: 1, enbwFactor: 1, sumW2: n };
+  }
+
+  let sumW = 0;
+  let sumW2 = 0;
+  for (let i = 0; i < n; i++) {
+    let w = 1;
+    const x = (2 * Math.PI * i) / (n - 1);
+    if (windowType === 'hann') {
+      w = 0.5 * (1 - Math.cos(x));
+    } else if (windowType === 'hamming') {
+      w = 0.54 - 0.46 * Math.cos(x);
+    } else if (windowType === 'blackman') {
+      w = 0.42 - 0.5 * Math.cos(x) + 0.08 * Math.cos(2 * x);
+    }
+    windowed[i] = samples[i] * w;
+    sumW += w;
+    sumW2 += w * w;
+  }
+
+  const coherentGain = sumW / n;
+  const enbwFactor = (n * sumW2) / (sumW * sumW);
+  return { windowed, coherentGain, enbwFactor, sumW2 };
 }
 
 export interface SpectrumResult {
-  frequenciesHz: Float64Array;
-  magnitudesV: Float64Array;
-  phasesDeg: Float64Array;
-  dfHz: number;
+  frequencies: Float64Array; // Hz (0 .. fs/2 for single-sided, or -fs/2 .. fs/2 for two-sided)
+  magnitude: Float64Array; // Volts (amplitude spectrum)
+  magnitudeDb: Float64Array; // dBV
+  phaseRad: Float64Array; // radians
+  psd: Float64Array; // V^2 / Hz
+  psdDb: Float64Array; // dBW/Hz (1 Ohm)
+  df: number; // frequency resolution Hz
+  dominantPeaks: Array<{ freq: number; mag: number; phaseDeg: number }>;
 }
 
 /**
- * Computes single-sided amplitude and phase spectrum using a Hann-windowed FFT.
- * Phase is masked to 0 deg when magnitude < 1.5% of peak to avoid floating-point noise clutter.
+ * Computes spectrum (single-sided or two-sided) over the complete signal without truncating samples.
+ * Uses exact N-point FFT up to 65,536 samples and Welch-averaged 16,384-pt radix-2 blocks for longer recordings.
  */
-export function computeFftAmplitudeSpectrum(
-  signal: Float64Array,
-  sampleRateHz: number,
-  minFftSize = 0,
+export function computeSpectrum(
+  samples: Float64Array,
+  sampleRate: number,
+  options?: { twoSided?: boolean; window?: WindowType; maxAnalysisSamples?: number }
 ): SpectrumResult {
-  const nRaw = signal.length;
-  const nFft = Math.max(256, nextPow2(Math.max(nRaw, minFftSize)));
-  const re = new Float64Array(nFft);
-  const im = new Float64Array(nFft);
+  const windowType = options?.window ?? 'rect';
+  const twoSided = options?.twoSided ?? false;
 
-  // Use zero-phase (fftshift-like centered or standard t=0 Hann window)
-  // Note: standard Hann window over nRaw samples preserves phase at t=0 if we do NOT shift,
-  // wait: multiplying real symmetric window by cos(w0 t + phi) keeps exact phase phi at bin k0!
-  // Scale by nRaw (coherent sum of Hann window over nRaw samples is 0.5 * nRaw).
-  const denom = Math.max(1, nRaw - 1);
-  for (let i = 0; i < nRaw; i++) {
-    const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom));
-    re[i] = signal[i] * w;
+  const n = samples.length;
+  if (n === 0) {
+    return {
+      frequencies: new Float64Array(0),
+      magnitude: new Float64Array(0),
+      magnitudeDb: new Float64Array(0),
+      phaseRad: new Float64Array(0),
+      psd: new Float64Array(0),
+      psdDb: new Float64Array(0),
+      df: 0,
+      dominantPeaks: [],
+    };
   }
 
-  fft(re, im, false);
+  // Long-recording fast full-coverage path (>65536 samples): Welch-averaged 16384-pt Radix-2 blocks across full signal
+  if (n > 65536) {
+    const segLen = 16384;
+    const hop = 8192;
+    const starts: number[] = [];
+    for (let start = 0; start + segLen <= n; start += hop) {
+      starts.push(start);
+    }
+    if (starts.length === 0) {
+      starts.push(0);
+    } else if (starts[starts.length - 1] + segLen < n) {
+      starts.push(n - segLen);
+    }
+    const numSegs = starts.length;
+    const outLen = twoSided ? segLen : Math.floor(segLen / 2) + 1;
+    const frequencies = new Float64Array(outLen);
+    const magSqSum = new Float64Array(outLen);
+    const psdSum = new Float64Array(outLen);
+    const phaseRad = new Float64Array(outLen);
+    const df = sampleRate / segLen;
+    const midSeg = Math.floor(numSegs / 2);
 
-  const half = (nFft >> 1) + 1;
-  const frequenciesHz = new Float64Array(half);
-  const magnitudesV = new Float64Array(half);
-  const phasesDeg = new Float64Array(half);
-  const dfHz = sampleRateHz / nFft;
+    for (let s = 0; s < numSegs; s++) {
+      const start = starts[s];
+      const seg = samples.subarray(start, start + segLen);
+      const { windowed, coherentGain, sumW2 } = applyWindow(seg, windowType);
+      const { re, im } = fft(windowed);
+      const scaleNorm = 1 / (segLen * coherentGain);
+      const psdDenom = Math.max(1e-18, sumW2 * sampleRate);
+
+      if (twoSided) {
+        const half = Math.floor(segLen / 2);
+        for (let idx = 0; idx < segLen; idx++) {
+          const k = (idx + half) % segLen;
+          if (s === 0) {
+            const signedK = k <= half ? k : k - segLen;
+            frequencies[idx] = signedK * df;
+          }
+          const amp = Math.hypot(re[k], im[k]) * scaleNorm;
+          magSqSum[idx] += amp * amp;
+          psdSum[idx] += (re[k] * re[k] + im[k] * im[k]) / psdDenom;
+          if (s === midSeg) phaseRad[idx] = amp > 1e-9 ? Math.atan2(im[k], re[k]) : 0;
+        }
+      } else {
+        for (let k = 0; k < outLen; k++) {
+          if (s === 0) frequencies[k] = k * df;
+          const isDcOrNyq = k === 0 || k === segLen / 2;
+          const factor = isDcOrNyq ? 1 : 2;
+          const amp = Math.hypot(re[k], im[k]) * scaleNorm * factor;
+          magSqSum[k] += amp * amp;
+          psdSum[k] += (factor * (re[k] * re[k] + im[k] * im[k])) / psdDenom;
+          if (s === midSeg) phaseRad[k] = amp > 1e-9 ? Math.atan2(im[k], re[k]) : 0;
+        }
+      }
+    }
+
+    const magnitude = new Float64Array(outLen);
+    const magnitudeDb = new Float64Array(outLen);
+    const psd = new Float64Array(outLen);
+    const psdDb = new Float64Array(outLen);
+    let maxMag = 0;
+    for (let k = 0; k < outLen; k++) {
+      magnitude[k] = Math.sqrt(magSqSum[k] / numSegs);
+      if (magnitude[k] > maxMag) maxMag = magnitude[k];
+      magnitudeDb[k] = 20 * Math.log10(Math.max(magnitude[k], 1e-12));
+      psd[k] = psdSum[k] / numSegs;
+      psdDb[k] = 10 * Math.log10(Math.max(psd[k], 1e-15));
+    }
+
+    const peaks: Array<{ freq: number; mag: number; phaseDeg: number }> = [];
+    if (!twoSided) {
+      const peakFloor = Math.max(1e-8, maxMag * 1e-3);
+      for (let k = 0; k < outLen; k++) {
+        const prev = k > 0 ? magnitude[k - 1] : -1;
+        const next = k < outLen - 1 ? magnitude[k + 1] : -1;
+        if (magnitude[k] >= prev && magnitude[k] >= next && magnitude[k] > peakFloor) {
+          peaks.push({
+            freq: frequencies[k],
+            mag: magnitude[k],
+            phaseDeg: (phaseRad[k] * 180) / Math.PI,
+          });
+        }
+      }
+      peaks.sort((a, b) => b.mag - a.mag);
+    }
+
+    return {
+      frequencies,
+      magnitude,
+      magnitudeDb,
+      phaseRad,
+      psd,
+      psdDb,
+      df,
+      dominantPeaks: peaks.slice(0, 12),
+    };
+  }
+
+  const { windowed, coherentGain, sumW2 } = applyWindow(samples, windowType);
+  const { re, im } = fft(windowed);
+  const df = sampleRate / n;
+  const scaleNorm = 1 / (n * coherentGain);
+  const psdDenom = Math.max(1e-18, sumW2 * sampleRate);
+
+  if (twoSided) {
+    const frequencies = new Float64Array(n);
+    const magnitude = new Float64Array(n);
+    const magnitudeDb = new Float64Array(n);
+    const phaseRad = new Float64Array(n);
+    const psd = new Float64Array(n);
+    const psdDb = new Float64Array(n);
+
+    const half = Math.floor(n / 2);
+    for (let idx = 0; idx < n; idx++) {
+      // fftshift index
+      const k = (idx + half) % n;
+      const signedK = k <= half ? k : k - n;
+      frequencies[idx] = signedK * df;
+      const amp = Math.hypot(re[k], im[k]) * scaleNorm;
+      magnitude[idx] = amp;
+      magnitudeDb[idx] = 20 * Math.log10(Math.max(amp, 1e-12));
+      phaseRad[idx] = amp > 1e-9 ? Math.atan2(im[k], re[k]) : 0;
+      const pVal = (re[k] * re[k] + im[k] * im[k]) / psdDenom;
+      psd[idx] = pVal;
+      psdDb[idx] = 10 * Math.log10(Math.max(pVal, 1e-15));
+    }
+
+    return { frequencies, magnitude, magnitudeDb, phaseRad, psd, psdDb, df, dominantPeaks: [] };
+  }
+
+  // Single-sided spectrum [0 .. floor(n/2)]
+  const numBins = Math.floor(n / 2) + 1;
+  const frequencies = new Float64Array(numBins);
+  const magnitude = new Float64Array(numBins);
+  const magnitudeDb = new Float64Array(numBins);
+  const phaseRad = new Float64Array(numBins);
+  const psd = new Float64Array(numBins);
+  const psdDb = new Float64Array(numBins);
 
   let maxMag = 0;
-  for (let k = 0; k < half; k++) {
-    frequenciesHz[k] = k * dfHz;
-    const mag = Math.hypot(re[k], im[k]);
-    const scaled =
-      k === 0 || k === nFft >> 1 ? (2 * mag) / nRaw : (4 * mag) / nRaw;
-    magnitudesV[k] = scaled;
-    if (scaled > maxMag) maxMag = scaled;
-  }
-
-  const phaseThreshold = Math.max(1e-6, maxMag * 0.015);
-  for (let k = 0; k < half; k++) {
-    if (magnitudesV[k] >= phaseThreshold) {
-      phasesDeg[k] = (Math.atan2(im[k], re[k]) * 180) / Math.PI;
-    } else {
-      phasesDeg[k] = 0;
-    }
-  }
-
-  return { frequenciesHz, magnitudesV, phasesDeg, dfHz };
-}
-
-export interface SpectrogramResult {
-  timeCentersS: Float64Array;
-  frequenciesHz: Float64Array;
-  /** Row-major [frameIdx * numFreqBins + freqIdx] magnitude in dB relative to peak (or V) */
-  magnitudesDb: Float32Array;
-  numFrames: number;
-  numBins: number;
-  maxMagV: number;
-  minDb: number;
-}
-
-/**
- * Computes Short-Time Fourier Transform (STFT) spectrogram for time-frequency waterfall visualization.
- */
-export function computeSpectrogram(
-  signal: Float64Array,
-  sampleRateHz: number,
-  requestedWindowSize = 256,
-  maxFrames = 180,
-): SpectrogramResult {
-  const n = signal.length;
-  const winSize = Math.min(nextPow2(Math.max(64, requestedWindowSize)), nextPow2(Math.max(64, n)));
-  const numBins = (winSize >> 1) + 1;
-
-  const minHop = Math.max(16, Math.floor(winSize / 4));
-  const hop = Math.max(minHop, Math.ceil(Math.max(1, n - winSize) / Math.max(1, maxFrames - 1)));
-
-  const frameStarts: number[] = [];
-  if (n <= winSize) {
-    frameStarts.push(0);
-  } else {
-    for (let start = 0; start + winSize <= n; start += hop) {
-      frameStarts.push(start);
-    }
-    if (frameStarts[frameStarts.length - 1] + winSize < n) {
-      frameStarts.push(Math.max(0, n - winSize));
-    }
-  }
-
-  const numFrames = frameStarts.length;
-  const timeCentersS = new Float64Array(numFrames);
-  const frequenciesHz = new Float64Array(numBins);
-  const dfHz = sampleRateHz / winSize;
   for (let k = 0; k < numBins; k++) {
-    frequenciesHz[k] = k * dfHz;
+    frequencies[k] = k * df;
+    const isDcOrNyq = k === 0 || (n % 2 === 0 && k === n / 2);
+    const factor = isDcOrNyq ? 1 : 2;
+    const amp = Math.hypot(re[k], im[k]) * scaleNorm * factor;
+    magnitude[k] = amp;
+    if (amp > maxMag) maxMag = amp;
+    magnitudeDb[k] = 20 * Math.log10(Math.max(amp, 1e-12));
+    phaseRad[k] = amp > 1e-9 ? Math.atan2(im[k], re[k]) : 0;
+    const pVal = (factor * (re[k] * re[k] + im[k] * im[k])) / psdDenom;
+    psd[k] = pVal;
+    psdDb[k] = 10 * Math.log10(Math.max(pVal, 1e-15));
   }
 
-  const hann = new Float64Array(winSize);
-  for (let i = 0; i < winSize; i++) {
-    hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / Math.max(1, winSize - 1)));
-  }
-
-  const rawMags = new Float64Array(numFrames * numBins);
-  const re = new Float64Array(winSize);
-  const im = new Float64Array(winSize);
-  let maxMagV = 1e-9;
-
-  for (let f = 0; f < numFrames; f++) {
-    const start = frameStarts[f];
-    timeCentersS[f] = (start + winSize / 2) / sampleRateHz;
-
-    re.fill(0);
-    im.fill(0);
-    const available = Math.min(winSize, n - start);
-    for (let i = 0; i < available; i++) {
-      re[i] = signal[start + i] * hann[i];
-    }
-
-    fft(re, im, false);
-
-    const rowOffset = f * numBins;
-    for (let k = 0; k < numBins; k++) {
-      const mag = Math.hypot(re[k], im[k]);
-      const scaled = k === 0 || k === winSize >> 1 ? (2 * mag) / winSize : (4 * mag) / winSize;
-      rawMags[rowOffset + k] = scaled;
-      if (scaled > maxMagV) maxMagV = scaled;
+  // Extract top dominant peaks for harmonic & phasor analysis
+  const peaks: Array<{ freq: number; mag: number; phaseDeg: number }> = [];
+  const peakFloor = Math.max(1e-8, maxMag * 1e-3);
+  for (let k = 0; k < numBins; k++) {
+    const prev = k > 0 ? magnitude[k - 1] : -1;
+    const next = k < numBins - 1 ? magnitude[k + 1] : -1;
+    if (magnitude[k] >= prev && magnitude[k] >= next && magnitude[k] > peakFloor) {
+      peaks.push({
+        freq: frequencies[k],
+        mag: magnitude[k],
+        phaseDeg: (phaseRad[k] * 180) / Math.PI,
+      });
     }
   }
-
-  const minDb = -60;
-  const magnitudesDb = new Float32Array(numFrames * numBins);
-  for (let i = 0; i < rawMags.length; i++) {
-    const ratio = rawMags[i] / maxMagV;
-    const db = ratio > 1e-6 ? 20 * Math.log10(ratio) : minDb;
-    magnitudesDb[i] = Math.max(minDb, Math.min(0, db));
-  }
+  peaks.sort((a, b) => b.mag - a.mag);
 
   return {
-    timeCentersS,
-    frequenciesHz,
-    magnitudesDb,
-    numFrames,
-    numBins,
-    maxMagV,
-    minDb,
+    frequencies,
+    magnitude,
+    magnitudeDb,
+    phaseRad,
+    psd,
+    psdDb,
+    df,
+    dominantPeaks: peaks.slice(0, 12),
   };
 }

@@ -1,0 +1,990 @@
+# PROJECT: BUILD A COMPLETE, INTERACTIVE COMMUNICATION SYSTEMS ENGINEERING SIMULATOR
+
+## 1. PROJECT OBJECTIVE
+
+I want you to BUILD A NEW, COMPREHENSIVE COMMUNICATION SYSTEMS SIMULATOR from the ground up.
+
+This is a reconstruction of my existing simulator into a much more complete, organized, technically accurate, and educationally effective application.
+
+Existing project (inspect its functionality and implementation if accessible):
+https://aistudio.google.com/apps/72332e7c-1d35-4512-96ab-c54599d7da02
+
+Visual and interaction-design reference:
+https://commsim.vercel.app/
+
+IMPORTANT:
+- Use the Commsim application strictly as a reference for interface organization, laboratory presentation, visualization, interaction design, and clarity.
+- DO NOT use it as an educational source, mathematical reference, or source of simulation algorithms.
+- Use the communication systems concepts, mathematical relationships, and requirements specified in this prompt.
+- Do not simply copy the reference application's interface. Develop a coherent, original interface that incorporates its best organizational and visualization ideas.
+- Inspect the existing simulator before rebuilding if its source code is accessible. Identify existing functionality worth preserving, but do not allow its current architecture or limitations to restrict the new design.
+
+The objective is to create a complete engineering laboratory in which students can understand, manipulate, visualize, and measure the operation of communication systems from the information source to the final recovered output.
+
+This must be a FUNCTIONAL SIMULATOR, not a collection of static diagrams and attractive graphs.
+
+---
+
+# 2. DESIGN PHILOSOPHY AND USER EXPERIENCE
+
+CLARITY IS THE HIGHEST DESIGN PRIORITY.
+
+The application must be intuitive to an engineering student who understands the underlying concepts but needs to investigate how they operate in practice.
+
+### Interface requirements
+
+- Use a clean, modern, professional engineering-laboratory interface.
+- Organize the application into clearly named and classified laboratories.
+- DO NOT name tabs Chapter 1, Chapter 2, Chapter 3, etc.
+- Give each tab a meaningful name that describes what the student performs or investigates.
+- Use a consistent layout throughout the application.
+- Avoid overcrowding the interface with controls, graphs, equations, and unnecessary explanations.
+- Use expandable sections for advanced controls and theoretical explanations.
+- Clearly distinguish input controls, system parameters, processing stages, measurements, and visualization panels.
+
+### Every laboratory must have:
+
+1. **Input section:** Where the student selects or uploads the signal.
+2. **Configuration and controllers:** Where relevant parameters are adjusted.
+3. **Processing section:** Where the actual operation takes place.
+4. **Probe/measurement section:** Where intermediate and final outputs are examined.
+5. **Visualization section:** Where time-domain, frequency-domain, and other relevant representations are displayed.
+6. **Explanation section:** A concise explanation of the governing principle and the observed behavior.
+
+### Probe and controller requirements
+
+- Use clearly identified controls with understandable names.
+- Every adjustable parameter must have a label, unit, and brief explanation.
+- Use sliders, numerical inputs, dropdowns, and switches where appropriate.
+- Provide reasonable default values and valid parameter ranges.
+- Display the current value of each adjustable parameter.
+- Make the effects of parameter changes observable.
+- Include reset-to-default functionality.
+- Clearly identify the signal being measured at every probe.
+- Never display a graph without identifying its signal, units, axes, and processing stage.
+
+Use collapsible groups such as:
+- Signal Configuration
+- Modulation Parameters
+- Channel Parameters
+- Receiver Configuration
+- Signal Probes
+- Performance Measurements
+- Theory and Explanation
+
+---
+
+# 3. INPUT SIGNAL LABORATORY
+
+Create a unified signal-input laboratory that serves as the foundation for all subsequent experiments.
+
+### Supported input types
+
+**A. Generated signals**
+- Sinusoidal.
+- Cosinusoidal.
+- Triangular.
+- Square.
+- Rectangular pulse.
+- Pulse trains.
+- Sawtooth.
+- User-defined arbitrary waveforms.
+
+**B. Uploaded signals**
+- Audio files: WAV, MP3, AAC, and other supported browser-decodable formats.
+- Video files: MP4, WebM, and other supported browser-decodable formats.
+
+### Signal configuration
+
+Allow adjustment of:
+- Amplitude.
+- Frequency.
+- Phase.
+- DC offset.
+- Duty cycle, where applicable.
+- Signal duration.
+- Sampling frequency.
+- Number of samples.
+
+For arbitrary waveforms, provide a suitable waveform editor or sample-based input.
+
+### Mandatory signal visualization
+
+For every input:
+- Display the original time-domain waveform.
+- Display its frequency spectrum.
+- Display amplitude and phase spectra where applicable.
+- Display the sampling frequency and number of samples.
+- Display signal duration, peak amplitude, RMS value, and power where meaningful.
+- Provide zooming, panning, and measurement probes.
+
+### Periodic and non-periodic signal support
+
+This is a critical requirement.
+
+The entire simulator must support:
+- Periodic signals.
+- Non-periodic signals.
+- Sinusoidal signals.
+- Non-sinusoidal signals.
+- Finite-duration signals.
+- Arbitrary uploaded signals.
+
+Do not restrict modulation laboratories to ideal sinusoidal message signals.
+
+For non-periodic signals, use appropriate finite-duration signal representations and Fourier analysis. Clearly distinguish continuous-time theoretical representations from their discrete numerical approximations.
+
+### Audio processing
+
+- Read the actual audio samples from uploaded files.
+- Preserve the original audio for reference.
+- Allow playback and stopping.
+- Display the waveform and spectrum.
+- Support mono and stereo input appropriately.
+- Handle different sample rates and durations.
+- Avoid unintended pitch changes when resampling.
+- Preserve the audio's duration and timing.
+
+### Video processing
+
+Video must be treated as a complete input, not simply as a source of audio.
+
+Implement:
+- Video upload and playback.
+- Frame extraction.
+- Frame indexing and timestamps.
+- Frame-rate detection.
+- Resolution detection.
+- Frame-by-frame visualization.
+- Audio-track extraction as a separate synchronized input.
+- Frame sequence processing.
+- Reconstruction of the transmitted video.
+
+For analog modulation demonstrations, represent the video frames as an ordered stream of image samples, such as raster-scanned luminance or pixel-intensity samples. Process that representation through the selected modulation and demodulation chain, then reconstruct the frames.
+
+Clearly document the representation and its limitations.
+
+Do not pretend that directly applying an analog modulator to an entire image object constitutes video transmission.
+
+Preserve frame order, timing, resolution, and audio-video synchronization. If compression or digital encoding is introduced, identify it as a separate processing operation.
+
+---
+
+# 4. SIGNAL EXPLORATION AND MATHEMATICAL ANALYSIS
+
+Create a dedicated laboratory for understanding signal properties and mathematical operations.
+
+Include:
+
+### A. Sampling and reconstruction
+- Sampling theorem and Nyquist frequency.
+- Adjustable sampling frequency.
+- Automatic sampling-frequency recommendations based on input characteristics.
+- Aliasing.
+- Sample-and-hold.
+- Ideal reconstruction.
+- Practical low-pass reconstruction.
+- Quantization.
+- ADC resolution and quantization error.
+
+### B. Fourier analysis
+- Fourier Transform.
+- Inverse Fourier Transform.
+- Magnitude spectrum.
+- Phase spectrum.
+- Power spectral density.
+- Frequency resolution.
+- Harmonic analysis.
+
+### C. Hilbert Transform
+- Hilbert-transformed signal.
+- Analytic signal.
+- Instantaneous amplitude/envelope.
+- Instantaneous phase.
+- Instantaneous frequency.
+
+### D. Phasor representation
+- Sinusoidal phasors.
+- Magnitude and phase.
+- Multiple frequency components.
+- Harmonic phasor representation for periodic nonsinusoidal signals.
+
+### E. LTI systems
+- System impulse response.
+- Convolution.
+- Output signal.
+- Frequency response.
+- Amplitude distortion.
+- Phase distortion.
+- Group delay.
+
+Use:
+
+y(t) = x(t) * h(t)
+
+Display the input signal, impulse response, and output signal simultaneously.
+
+### F. Random processes
+- Gaussian random variables and processes.
+- Mean.
+- Variance.
+- Standard deviation.
+- Probability density function.
+- Expected value.
+- Autocorrelation.
+- Wide-sense stationarity.
+- Power spectral density.
+- Gaussian Q-function.
+- Filtered noise.
+
+Show how these concepts relate to actual communication-system signals.
+
+IMPORTANT:
+The Hilbert Transform and Fourier Transform must process the actual input samples. Do not silently truncate signals or replace unprocessed samples with zeros.
+
+For large signals, use memory-efficient processing while preserving correct outputs and time alignment.
+
+---
+
+# 5. AMPLITUDE MODULATION LABORATORY
+
+Create a complete AM modulation laboratory.
+
+Include:
+
+### Modulation schemes
+- Conventional AM (DSB-LC).
+- DSB-SC.
+- SSB-SC.
+- VSB.
+
+### SSB generation methods
+- Filtering method.
+- Phasing method.
+- Weaver method.
+
+### Modulation controls
+- Message amplitude.
+- Message frequency.
+- Carrier amplitude.
+- Carrier frequency.
+- Modulation index.
+- Initial carrier phase.
+- Sideband selection (USB/LSB).
+
+Support all generated signals and uploaded audio signals, including non-periodic messages.
+
+### Required processing and visualization
+
+For every modulation scheme, display:
+
+1. Original message.
+2. Carrier.
+3. Modulated signal.
+4. Modulated signal spectrum.
+5. Transmitted signal power.
+6. Carrier and sideband power.
+7. Bandwidth.
+8. Signal after channel transmission.
+9. Demodulated signal.
+10. Recovered message after reconstruction/filtering.
+
+### AM envelope detector
+
+Implement an operational envelope detector.
+
+Show:
+- Rectified signal.
+- Diode output.
+- Capacitor charging/discharging.
+- Recovered envelope.
+- Final recovered message.
+
+Allow adjustment of R, C, modulation index, and carrier/message frequency.
+
+Demonstrate:
+- Correct envelope recovery.
+- Overmodulation.
+- Diagonal clipping.
+- Excessive carrier ripple.
+- The effect of RC selection.
+
+### Coherent detection
+
+For DSB-SC and SSB:
+- Implement coherent demodulation.
+- Display local oscillator and received carrier.
+- Allow phase and frequency mismatch.
+- Display the recovered baseband signal.
+- Show the effects of synchronization errors.
+
+### Carrier recovery
+
+Include:
+- Pilot-tone recovery.
+- Squaring loop.
+- Costas loop.
+
+Show internal blocks, phase error, frequency error, and lock status.
+
+### VSB
+
+- Display the transmitted vestigial-sideband spectrum.
+- Provide adjustable VSB filter characteristics.
+- Demonstrate vestigial-sideband transmission and recovery.
+- Show bandwidth and sideband suppression.
+
+### Comparison
+
+Provide a clear comparison of AM, DSB-SC, SSB, and VSB in terms of:
+- Bandwidth.
+- Transmitted power.
+- Carrier power.
+- Sideband power.
+- Power efficiency.
+- Receiver complexity.
+- Noise performance.
+
+---
+
+# 6. ANGLE MODULATION LABORATORY
+
+Create a dedicated FM and PM laboratory.
+
+### A. Frequency Modulation
+
+Include:
+- Direct FM generation using a VCO.
+- Armstrong indirect FM generation.
+- Narrowband FM.
+- Wideband FM.
+
+Controls:
+- Carrier amplitude.
+- Carrier frequency.
+- Message amplitude.
+- Message frequency.
+- Frequency deviation.
+- Modulation index.
+- Initial phase.
+
+Display:
+- Original message.
+- Carrier.
+- FM signal.
+- Instantaneous frequency.
+- Instantaneous phase.
+- FM spectrum.
+- Significant sidebands.
+- Carson's rule bandwidth.
+- Bessel-function sideband amplitudes.
+
+Demonstrate how modulation index changes the spectrum and bandwidth.
+
+### B. Phase Modulation
+
+Include:
+- PM generation.
+- Modulation index.
+- Phase deviation.
+- Instantaneous phase.
+- Instantaneous frequency.
+- PM spectrum.
+
+Allow direct comparison between FM and PM using the same message signal.
+
+Demonstrate their mathematical relationship:
+- FM phase deviation depends on the integral of the message.
+- PM instantaneous frequency deviation depends on the derivative of the message.
+
+### C. Demodulation
+
+Implement:
+- Mathematical discriminator-based FM demodulation.
+- Limiter-discriminator.
+- Quadrature detector.
+- PLL-based FM demodulation.
+- Appropriate PM demodulation.
+
+Show the internal processing stages and recovered outputs.
+
+For PLL:
+- Phase detector.
+- Loop filter.
+- VCO/NCO.
+- Feedback path.
+- Lock and acquisition behavior.
+
+### D. Noise-related FM features
+
+- FM threshold effect.
+- Pre-emphasis.
+- De-emphasis.
+- Noise reduction through appropriate receiver filtering.
+- Output SNR measurement.
+
+Allow comparison of FM performance under different noise conditions.
+
+---
+
+# 7. PRACTICAL CHANNEL AND NOISE LABORATORY
+
+Create a separate, comprehensive channel laboratory.
+
+It must be possible to apply channel impairments independently or in combination.
+
+### A. Attenuation and amplification
+- Adjustable attenuation.
+- Adjustable gain.
+- Zero channel gain/outage.
+- Display input and output power.
+- Display voltage gain and power gain separately.
+
+### B. Noise types
+
+Implement:
+- Additive White Gaussian Noise (AWGN).
+- Thermal noise.
+- Band-limited Gaussian noise.
+- Impulse noise.
+- Colored noise.
+- Single-frequency interference.
+- Multiple-frequency interference.
+
+For thermal noise, use:
+
+P_n = kTB
+
+Allow temperature and receiver noise bandwidth adjustment.
+
+Display calculated noise power and simulated noise power.
+
+### C. Channel effects
+- Propagation delay.
+- Multipath.
+- Frequency-selective fading.
+- Frequency-dependent attenuation.
+- Phase distortion.
+- Group delay.
+- Doppler frequency shift where appropriate.
+- Interference.
+
+### D. Practical receiver imperfections
+- Carrier frequency offset.
+- Carrier phase offset.
+- Local oscillator instability.
+- Filter mismatch.
+- Amplifier noise.
+- Nonlinear distortion.
+- Sampling-clock error.
+
+### E. Noise measurements
+
+Display:
+- Signal power.
+- Noise power.
+- SNR.
+- Noise spectral density.
+- Noise bandwidth.
+- Receiver input SNR.
+- Post-demodulation SNR.
+
+Ensure that SNR is calculated from actual signal and noise components, with clearly documented measurement windows and bandwidths.
+
+### F. Receiver noise performance
+
+Include:
+- Noise figure.
+- Noise factor.
+- Noise temperature.
+- Noise-equivalent bandwidth.
+- Friis formula for cascaded stages.
+
+Allow users to construct a receiver chain with individual component gains and noise figures.
+
+Show how each component contributes to the overall receiver noise.
+
+---
+
+# 8. TRANSMITTER AND RECEIVER ARCHITECTURE LABORATORY
+
+Create a laboratory dedicated to the physical architecture of communication systems.
+
+### Transmitter
+
+Represent:
+- Message source.
+- Signal conditioning.
+- Baseband filtering.
+- Carrier generation.
+- Modulator.
+- RF amplifier.
+- Transmission filter.
+- Antenna/transmission interface.
+
+### Receiver
+
+Represent:
+- Antenna input.
+- RF preselector.
+- Low-noise amplifier.
+- Mixer.
+- Local oscillator.
+- IF filter.
+- IF amplifier.
+- Demodulator.
+- Baseband filter.
+- Output reconstruction.
+
+### Receiver architectures
+
+Provide:
+- Direct-conversion receiver.
+- Superheterodyne receiver.
+
+### Superheterodyne receiver
+
+Include:
+- RF tuning.
+- Local oscillator.
+- Mixing.
+- Sum and difference frequencies.
+- Intermediate frequency.
+- Image frequency.
+- RF preselector.
+- IF filter.
+- IF amplification.
+- AGC.
+
+Demonstrate image-frequency interference using an unwanted signal and show how RF filtering suppresses it.
+
+Every block must be operationally connected to the corresponding signal-processing model.
+
+---
+
+# 9. SYSTEM PERFORMANCE AND COMPARISON LABORATORY
+
+Create a dedicated laboratory for quantitative comparison.
+
+Include:
+- Modulation index.
+- Frequency deviation.
+- Bandwidth.
+- Transmitted power.
+- Received power.
+- Carrier power.
+- Sideband power.
+- Noise power.
+- Pre-detection SNR.
+- Post-detection SNR.
+- Noise figure.
+- Figure of merit.
+- Reconstruction error.
+- Correlation coefficient.
+
+### Figure of merit
+
+Implement the appropriate theoretical and simulated figure of merit for each supported modulation scheme.
+
+Compare AM, DSB-SC, SSB, and FM under clearly defined and consistent conditions.
+
+Do not assume that every modulation scheme has the same bandwidth, power, or noise-performance requirements.
+
+Clearly distinguish theoretical values from numerically measured values.
+
+---
+
+# 10. FINAL LABORATORY — COMPLETE COMMUNICATION SYSTEM
+
+THIS IS ONE OF THE MOST IMPORTANT PARTS OF THE APPLICATION.
+
+Create a final tab named:
+
+**END-TO-END COMMUNICATION SYSTEM**
+
+The purpose is to demonstrate how all previously studied concepts operate together.
+
+I want a live, interactive, cascaded block-diagram representation of the entire communication system.
+
+It must NOT be a static block diagram or a sequence of black boxes.
+
+### A. Complete signal flow
+
+Represent the system in this order:
+
+INFORMATION SOURCE
+↓
+INPUT SIGNAL PROCESSING
+↓
+TRANSMITTER
+↓
+CHANNEL
+↓
+RECEIVER
+↓
+DEMODULATOR
+↓
+OUTPUT RECONSTRUCTION
+↓
+DESTINATION
+
+### B. Expandable processing blocks
+
+Every block must be expandable and reveal its actual internal components.
+
+For example:
+
+TRANSMITTER:
+- Baseband filter.
+- Carrier oscillator.
+- Modulator.
+- RF amplifier.
+- Transmitter output filter.
+
+CHANNEL:
+- Attenuation.
+- Propagation delay.
+- Noise.
+- Interference.
+- Frequency-selective distortion.
+
+RECEIVER:
+- RF filter.
+- LNA.
+- Mixer.
+- Local oscillator.
+- IF filter.
+- IF amplifier.
+- Demodulator.
+
+The displayed blocks must correspond to the selected modulation scheme and receiver architecture.
+
+### C. Live animation
+
+Implement a meaningful live animation of the communication process.
+
+- Highlight the currently active block.
+- Show the signal moving through the cascaded system.
+- Animate signal processing stages in their actual processing order.
+- Display the waveform at each stage.
+- Display the frequency spectrum at relevant stages.
+- Display numerical measurements beside the corresponding blocks.
+- Allow users to pause, resume, restart, and step through the processing sequence.
+- Allow users to click any block to inspect its internal operation.
+
+The animation must be synchronized with the actual simulation state.
+
+Do not use decorative moving particles as a substitute for actual signal processing.
+
+### D. Signal probes
+
+Each major block must expose:
+- Input waveform.
+- Output waveform.
+- Input spectrum.
+- Output spectrum.
+- Relevant power measurements.
+- Relevant system parameters.
+
+Allow users to select a probe and compare signals at different points in the chain.
+
+### E. End-to-end signal comparison
+
+Provide a synchronized comparison panel showing:
+
+1. Original input message.
+2. Transmitter output.
+3. Signal after channel.
+4. Receiver output before demodulation.
+5. Demodulated message.
+6. Final reconstructed output.
+
+Use the same excellent comparison approach as the existing application's "Plot 4 · Original vs. Recovered Message Signal", but extend it to the entire transmission process.
+
+Provide:
+- Original versus recovered waveform.
+- Original versus recovered audio playback.
+- Original versus reconstructed video.
+- Frequency spectrum comparisons.
+- Reconstruction error.
+- Correlation coefficient.
+- Input and output SNR.
+
+### F. Support every message type
+
+The end-to-end system must work with:
+- Sinusoidal signals.
+- Triangular signals.
+- Square signals.
+- Rectangular pulses.
+- Arbitrary periodic signals.
+- Arbitrary non-periodic signals.
+- Uploaded audio.
+- Uploaded video, including its frames and audio track.
+
+For video:
+- Process the ordered frame stream through the selected communication model.
+- Apply transmission impairments to the represented frame data.
+- Reconstruct the received frame stream.
+- Display original and reconstructed video side by side.
+- Preserve timestamps and synchronization.
+- Show frame degradation and reconstruction quality.
+
+For audio:
+- Process actual samples through the same transmitter, channel, and receiver architecture.
+- Provide audio playback at relevant stages.
+- Preserve correct timing and sampling.
+
+If a selected modulation method or receiver architecture has a genuine limitation with a particular signal type, identify and explain it. Never silently bypass processing or substitute a different method.
+
+### G. System-level experiments
+
+Allow the user to:
+- Change modulation schemes.
+- Change channel conditions.
+- Change receiver architecture.
+- Introduce noise and impairments.
+- Compare ideal and practical transmission.
+- Observe the complete system's response to each adjustment.
+
+The final laboratory should demonstrate that the individual concepts explored throughout the application are components of one interconnected communication system.
+
+---
+
+# 11. CROSS-LABORATORY SIGNAL CONTINUITY
+
+The laboratories must not operate as completely disconnected experiments.
+
+Implement a shared signal management and processing architecture.
+
+Requirements:
+
+- Allow a generated or uploaded signal to be reused in different laboratories.
+- Preserve signal metadata and sample-rate information.
+- Allow signals produced in one laboratory to be passed into another.
+- Preserve processing settings when transitioning between connected stages where appropriate.
+- Provide an option to reset a signal or processing chain.
+- Maintain consistency between the signal displayed in individual laboratories and the final end-to-end system.
+
+For example, if an audio signal is modulated using AM and then transmitted through AWGN, the final system must use the same signal, modulation parameters, and channel conditions.
+
+Do not independently regenerate signals in different tabs while presenting them as the same experiment.
+
+---
+
+# 12. EDUCATIONAL PRESENTATION
+
+The application must help users understand not just WHAT happens, but WHY it happens.
+
+For every important operation:
+
+- Display the governing equation.
+- Define the variables and units.
+- Explain the physical meaning.
+- Show the input and output.
+- Explain the observed change.
+- Identify relevant engineering applications.
+
+Use concise expandable explanations rather than lengthy paragraphs.
+
+Include experiment presets for important concepts, such as:
+- AM under-modulation and overmodulation.
+- Envelope detector RC selection.
+- DSB-SC coherent detection with phase error.
+- SSB sideband suppression.
+- VSB filtering.
+- FM narrowband and wideband behavior.
+- Carson's rule.
+- FM threshold effect.
+- Thermal noise and bandwidth.
+- Cascaded receiver noise figure.
+- Channel attenuation versus AWGN.
+- Superheterodyne image frequency.
+- Sampling and aliasing.
+- LTI channel distortion.
+
+Provide a theoretical prediction alongside the measured simulation result.
+
+---
+
+# 13. TECHNICAL ACCURACY AND VALIDATION REQUIREMENTS
+
+These requirements are NON-NEGOTIABLE.
+
+### Signal processing
+
+- Use actual numerical signal-processing algorithms.
+- Ensure all displayed waveforms are generated from the actual processed samples.
+- Preserve sample count, time alignment, and signal duration where mathematically appropriate.
+- Handle arbitrary signal lengths.
+- Avoid silent truncation.
+- Avoid zero-padding being mistaken for actual processed output.
+- Use appropriate anti-aliasing and reconstruction filters.
+- Account for filter transients and boundary effects.
+
+### Mathematical correctness
+
+- Use physically and mathematically correct modulation and demodulation equations.
+- Use correct power and RMS calculations.
+- Distinguish voltage gain from power gain.
+- Use correct dB conversions.
+- Distinguish frequency-domain magnitude spectra from PSD.
+- Clearly distinguish ideal theoretical behavior from numerical simulation.
+- Use suitable normalization and units.
+
+### Validation
+
+Test every applicable operation using:
+- Sinusoidal signals.
+- Triangular signals.
+- Square signals.
+- Rectangular pulses.
+- Non-periodic arbitrary signals.
+- Uploaded audio.
+- Uploaded video.
+
+Test:
+- Low and high frequencies.
+- Different amplitudes.
+- Different sampling rates.
+- Different signal durations.
+- Zero noise.
+- High noise.
+- Severe attenuation.
+- Carrier phase and frequency mismatch.
+- Different modulation indices.
+- Different filter bandwidths.
+
+Where a mathematical model has assumptions or limitations, document them.
+
+### Audio and video reliability
+
+- Handle different sample rates and channel configurations.
+- Prevent unexpected audio pitch changes.
+- Avoid excessive processing delays.
+- Preserve audio-video synchronization.
+- Avoid processing only a small portion of uploaded media without informing the user.
+- Use appropriate memory management for long signals and videos.
+- Display processing progress for computationally intensive operations.
+
+---
+
+# 14. IMPLEMENTATION AND DEVELOPMENT STRATEGY
+
+Do not attempt to build every laboratory as one enormous, unstructured component.
+
+Use a modular architecture.
+
+Suggested modules:
+
+- Signal generation and input management.
+- Sampling and signal analysis.
+- Fourier and Hilbert processing.
+- LTI system processing.
+- Random-process and noise generation.
+- AM modulation and demodulation.
+- FM and PM modulation and demodulation.
+- Channel modeling.
+- Receiver architecture.
+- Video frame processing.
+- Performance calculations.
+- Visualization and probes.
+- End-to-end system orchestration.
+
+### Implementation sequence
+
+Build in the following order:
+
+**Phase 1:**
+- Application structure and interface.
+- Signal input and management.
+- Sampling and signal exploration.
+- Shared plotting and probe components.
+
+**Phase 2:**
+- AM, DSB-SC, SSB, and VSB.
+- FM and PM.
+- Their corresponding demodulation systems.
+
+**Phase 3:**
+- LTI channel.
+- Random processes.
+- Noise models.
+- Receiver noise performance.
+- Practical channel impairments.
+
+**Phase 4:**
+- Transmitter and receiver architecture.
+- Direct-conversion and superheterodyne receivers.
+- Carrier recovery.
+- System performance analysis.
+
+**Phase 5:**
+- Complete end-to-end communication system.
+- Live cascaded block diagram.
+- Audio transmission and reconstruction.
+- Full video frame transmission and reconstruction.
+
+**Phase 6:**
+- Cross-laboratory integration.
+- Regression testing.
+- Interface refinement.
+- Performance optimization.
+
+These phases are implementation priorities, not permission to leave earlier features disconnected from the final architecture.
+
+---
+
+# 15. FINAL ACCEPTANCE CRITERIA
+
+The project is not complete simply because all the tabs exist.
+
+The application will be considered complete only when:
+
+1. Every laboratory contains functional processing, not just visual representations.
+2. All major controls produce the expected mathematical changes.
+3. All supported signal types can pass through their applicable processing chains.
+4. Both periodic and non-periodic messages are supported.
+5. Uploaded audio is actually modulated, transmitted, received, and reconstructed.
+6. Uploaded video frames are actually processed and reconstructed, not merely displayed or accompanied by extracted audio.
+7. All intermediate signals are observable.
+8. The transmitter, channel, and receiver are interconnected.
+9. The final end-to-end system uses the same underlying processing models as the individual laboratories.
+10. The interface is clear, organized, and understandable.
+11. The mathematical outputs are validated.
+12. Existing functionality is not silently omitted or represented as completed when it is not implemented.
+
+Before declaring the application complete, provide an implementation report containing:
+
+- Fully implemented features.
+- Partially implemented features.
+- Unimplemented features.
+- Known limitations.
+- Tests performed.
+- Remaining errors.
+
+DO NOT fabricate successful test results.
+
+---
+
+# FINAL DIRECTIVE
+
+Build this application as a serious, comprehensive Communication Systems Engineering Laboratory.
+
+I prioritize:
+
+1. CLARITY.
+2. MATHEMATICAL ACCURACY.
+3. FUNCTIONAL SIGNAL PROCESSING.
+4. COMPLETE SIGNAL VISUALIZATION.
+5. INTERCONNECTED SYSTEM ARCHITECTURE.
+6. SUPPORT FOR PERIODIC, NON-PERIODIC, AUDIO, AND VIDEO SIGNALS.
+7. PROFESSIONAL AND ORGANIZED USER EXPERIENCE.
+
+I want students to be able to investigate individual communication concepts in depth and then see how every concept contributes to the operation of a complete communication system.
+
+The final end-to-end laboratory must be the culmination of the entire application: a live, expandable, measurable representation of the complete communication process, from the original information source to the reconstructed destination.
+
+Do not sacrifice engineering accuracy for visual appearance, and do not sacrifice usability for feature quantity.
+
+Build a complete working system.

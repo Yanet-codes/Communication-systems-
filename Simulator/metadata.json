@@ -1,6 +1,8 @@
 {
-  "name": "Conventional AM & Envelope Detector Lab",
-  "description": "Interactive undergraduate communication systems simulator for Conventional Amplitude Modulation (AM) and discrete-time Diode-RC Envelope Detection.",
+  "name": "Remix Communication Systems Simulation",
+  "description": "An interactive engineering laboratory for simulating, visualizing, and measuring end-to-end analog and RF communication systems across periodic, non-periodic, audio, and video signals.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
