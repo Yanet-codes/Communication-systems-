@@ -1,314 +1,365 @@
-export interface BiquadSection {
-  b0: number;
-  b1: number;
-  b2: number;
-  a1: number;
-  a2: number;
-}
+import { fft, ifft } from './fft';
+
+export type FilterKind = 'lowpass' | 'highpass' | 'bandpass';
 
 /**
- * 2nd-order Butterworth Low-Pass Filter (single biquad section).
+ * Designs a linear-phase Hamming-windowed Sinc FIR filter impulse response h[n].
+ * Odd tap count M guarantees integer group delay (M-1)/2 samples.
  */
-export function runButterworth2ndLpf(
-  input: Float64Array,
-  sampleRateHz: number,
-  cutoffHz: number,
+export function designFirFilter(
+  kind: FilterKind,
+  sampleRate: number,
+  cutoffLowHz: number,
+  cutoffHighHz = 0,
+  numTaps = 101
 ): Float64Array {
-  const safeCutoff = Math.max(10, Math.min(0.42 * sampleRateHz, cutoffHz));
-  const K = Math.tan((Math.PI * safeCutoff) / sampleRateHz);
-  const K2 = K * K;
-  const alpha = Math.SQRT2;
-  const norm = 1 / (1 + alpha * K + K2);
-  const b0 = K2 * norm;
-  const b1 = 2 * b0;
-  const b2 = b0;
-  const a1 = 2 * (K2 - 1) * norm;
-  const a2 = (1 - alpha * K + K2) * norm;
+  const m = numTaps % 2 === 0 ? numTaps + 1 : numTaps;
+  const h = new Float64Array(m);
+  const center = (m - 1) / 2;
 
-  const out = new Float64Array(input.length);
-  let x1 = 0;
-  let x2 = 0;
-  let y1 = 0;
-  let y2 = 0;
-  for (let i = 0; i < input.length; i++) {
-    const x0 = input[i];
-    const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    out[i] = y0;
-    x2 = x1;
-    x1 = x0;
-    y2 = y1;
-    y1 = y0;
-  }
-  return out;
-}
+  const fc1 = Math.max(1e-4, Math.min(0.499, cutoffLowHz / sampleRate));
+  const fc2 = Math.max(1e-4, Math.min(0.499, cutoffHighHz / sampleRate));
 
-/**
- * 4th-order Butterworth Low-Pass Filter (two cascaded biquad sections).
- */
-export function runButterworth4thLpf(
-  input: Float64Array,
-  sampleRateHz: number,
-  cutoffHz: number,
-): Float64Array {
-  const safeCutoff = Math.max(10, Math.min(0.42 * sampleRateHz, cutoffHz));
-  const K = Math.tan((Math.PI * safeCutoff) / sampleRateHz);
-  const K2 = K * K;
+  const sinc = (x: number) => (Math.abs(x) < 1e-9 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x));
 
-  const alphas = [
-    2 * Math.cos((3 * Math.PI) / 8),
-    2 * Math.cos(Math.PI / 8),
-  ];
-
-  let current = input;
-  for (const alpha of alphas) {
-    const norm = 1 / (1 + alpha * K + K2);
-    const b0 = K2 * norm;
-    const b1 = 2 * b0;
-    const b2 = b0;
-    const a1 = 2 * (K2 - 1) * norm;
-    const a2 = (1 - alpha * K + K2) * norm;
-
-    const out = new Float64Array(current.length);
-    let x1 = 0;
-    let x2 = 0;
-    let y1 = 0;
-    let y2 = 0;
-
-    for (let i = 0; i < current.length; i++) {
-      const x0 = current[i];
-      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-      out[i] = y0;
-      x2 = x1;
-      x1 = x0;
-      y2 = y1;
-      y1 = y0;
+  for (let n = 0; n < m; n++) {
+    const k = n - center;
+    const win = 0.54 - 0.46 * Math.cos((2 * Math.PI * n) / (m - 1));
+    let val = 0;
+    if (kind === 'lowpass') {
+      val = 2 * fc1 * sinc(2 * fc1 * k);
+    } else if (kind === 'highpass') {
+      val = (k === 0 ? 1 : 0) - 2 * fc1 * sinc(2 * fc1 * k);
+    } else {
+      const fLow = Math.min(fc1, fc2);
+      const fHigh = Math.max(fc1, fc2);
+      val = 2 * fHigh * sinc(2 * fHigh * k) - 2 * fLow * sinc(2 * fLow * k);
     }
-    current = out;
+    h[n] = val * win;
   }
 
-  return current;
+  // Normalize passband gain
+  if (kind === 'lowpass') {
+    let sum = 0;
+    for (let i = 0; i < m; i++) sum += h[i];
+    if (Math.abs(sum) > 1e-12) for (let i = 0; i < m; i++) h[i] /= sum;
+  } else if (kind === 'bandpass') {
+    const fMid = 0.5 * (Math.min(fc1, fc2) + Math.max(fc1, fc2));
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < m; i++) {
+      const ang = -2 * Math.PI * fMid * i;
+      re += h[i] * Math.cos(ang);
+      im += h[i] * Math.sin(ang);
+    }
+    const mag = Math.hypot(re, im);
+    if (mag > 1e-12) for (let i = 0; i < m; i++) h[i] /= mag;
+  }
+
+  return h;
 }
 
 /**
- * Evaluates complex frequency response magnitude |H(e^{j 2pi f / fs})| of a biquad cascade.
+ * Causal time-domain linear convolution y[n] = (x * h)[n],
+ * returning exact length x.length (with optional group-delay compensation).
  */
-export function evaluateBiquadCascadeGainAtFreq(
-  sections: BiquadSection[],
-  freqHz: number,
-  sampleRateHz: number,
-): number {
-  const w = (2 * Math.PI * freqHz) / sampleRateHz;
-  const cosW = Math.cos(w);
-  const sinW = Math.sin(w);
-  const cos2W = Math.cos(2 * w);
-  const sin2W = Math.sin(2 * w);
+export function convolveLinear(
+  x: Float64Array,
+  h: Float64Array,
+  compensateDelay = true
+): { output: Float64Array; fullOutput: Float64Array; delaySamples: number } {
+  const nx = x.length;
+  const nh = h.length;
+  const fullLen = nx + nh - 1;
+  const fullOutput = new Float64Array(fullLen);
 
-  let mag = 1;
-  for (const s of sections) {
-    const numRe = s.b0 + s.b1 * cosW + s.b2 * cos2W;
-    const numIm = -(s.b1 * sinW + s.b2 * sin2W);
-    const denRe = 1 + s.a1 * cosW + s.a2 * cos2W;
-    const denIm = -(s.a1 * sinW + s.a2 * sin2W);
-    const numMag = Math.hypot(numRe, numIm);
-    const denMag = Math.max(1e-12, Math.hypot(denRe, denIm));
-    mag *= numMag / denMag;
-  }
-  return mag;
-}
-
-export function evaluateBiquadCascadeResponse(
-  sections: BiquadSection[],
-  frequenciesHz: Float64Array,
-  sampleRateHz: number,
-): Float64Array {
-  const out = new Float64Array(frequenciesHz.length);
-  for (let i = 0; i < frequenciesHz.length; i++) {
-    out[i] = evaluateBiquadCascadeGainAtFreq(sections, frequenciesHz[i], sampleRateHz);
-  }
-  return out;
-}
-
-/**
- * Designs a bilinear-transformed Butterworth Bandpass Filter cascade
- * from an Nth-order low-pass prototype (order 1..8 -> 2N-order BP).
- */
-export function designButterworthBandpassBiquads(
-  sampleRateHz: number,
-  fLowHz: number,
-  fHighHz: number,
-  prototypeOrder = 4,
-): BiquadSection[] {
-  const nyq = sampleRateHz * 0.46;
-  const safeLow = Math.max(5, Math.min(nyq - 20, fLowHz));
-  const safeHigh = Math.max(safeLow + 10, Math.min(nyq, fHighHz));
-
-  const w1 = 2 * sampleRateHz * Math.tan((Math.PI * safeLow) / sampleRateHz);
-  const w2 = 2 * sampleRateHz * Math.tan((Math.PI * safeHigh) / sampleRateHz);
-  const w0 = Math.sqrt(w1 * w2);
-  const bw = Math.max(1e-3, w2 - w1);
-  const c = 2 * sampleRateHz;
-  const c2 = c * c;
-
-  const order = Math.max(1, Math.min(8, Math.round(prototypeOrder)));
-  const pairs = Math.floor(order / 2);
-  const hasRealPole = order % 2 === 1;
-  const rawSections: BiquadSection[] = [];
-
-  const pushBiquadFromSQuad = (twoRe: number, magSq: number) => {
-    const a0 = c2 - twoRe * c + magSq;
-    const a1 = (-2 * c2 + 2 * magSq) / a0;
-    const a2 = (c2 + twoRe * c + magSq) / a0;
-    const b0 = (bw * c) / a0;
-    const b1 = 0;
-    const b2 = -(bw * c) / a0;
-    rawSections.push({ b0, b1, b2, a1, a2 });
-  };
-
-  if (hasRealPole) {
-    // Real prototype pole p = -1 -> s^2 + bw*s + w0^2 = 0 -> twoRe = -bw, magSq = w0^2
-    pushBiquadFromSQuad(-bw, w0 * w0);
-  }
-
-  for (let k = 0; k < pairs; k++) {
-    const theta = (Math.PI * (2 * k + 1)) / (2 * order);
-    const pRe = -Math.sin(theta);
-    const pIm = Math.cos(theta);
-
-    const bpRe = bw * pRe;
-    const bpIm = bw * pIm;
-    const dRe = bpRe * bpRe - bpIm * bpIm - 4 * w0 * w0;
-    const dIm = 2 * bpRe * bpIm;
-
-    const dMag = Math.hypot(dRe, dIm);
-    const sqrtRe = Math.sqrt(Math.max(0, (dMag + dRe) / 2));
-    const sqrtIm = (dIm >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, (dMag - dRe) / 2));
-
-    const roots = [
-      { re: 0.5 * (bpRe + sqrtRe), im: 0.5 * (bpIm + sqrtIm) },
-      { re: 0.5 * (bpRe - sqrtRe), im: 0.5 * (bpIm - sqrtIm) },
-    ];
-
-    for (const root of roots) {
-      pushBiquadFromSQuad(2 * root.re, root.re * root.re + root.im * root.im);
+  for (let n = 0; n < nx; n++) {
+    const xn = x[n];
+    if (xn === 0) continue;
+    for (let k = 0; k < nh; k++) {
+      fullOutput[n + k] += xn * h[k];
     }
   }
 
-  const fCenter = Math.sqrt(safeLow * safeHigh);
-  const centerGain = Math.max(
-    1e-30,
-    evaluateBiquadCascadeGainAtFreq(rawSections, fCenter, sampleRateHz),
-  );
-  const perSectionScale = Math.pow(1 / centerGain, 1 / Math.max(1, rawSections.length));
-
-  return rawSections.map((s) => ({
-    b0: s.b0 * perSectionScale,
-    b1: s.b1 * perSectionScale,
-    b2: s.b2 * perSectionScale,
-    a1: s.a1,
-    a2: s.a2,
-  }));
-}
-
-export function runBiquadCascade(
-  input: Float64Array,
-  sections: BiquadSection[],
-): Float64Array {
-  let current = input;
-  for (const s of sections) {
-    const out = new Float64Array(current.length);
-    let x1 = 0;
-    let x2 = 0;
-    let y1 = 0;
-    let y2 = 0;
-    for (let i = 0; i < current.length; i++) {
-      const x0 = current[i];
-      const y0 = s.b0 * x0 + s.b1 * x1 + s.b2 * x2 - s.a1 * y1 - s.a2 * y2;
-      out[i] = y0;
-      x2 = x1;
-      x1 = x0;
-      y2 = y1;
-      y1 = y0;
-    }
-    current = out;
+  const delaySamples = Math.floor((nh - 1) / 2);
+  const output = new Float64Array(nx);
+  const startOffset = compensateDelay ? delaySamples : 0;
+  for (let i = 0; i < nx; i++) {
+    const idx = i + startOffset;
+    output[i] = idx < fullLen ? fullOutput[idx] : 0;
   }
-  return current;
+
+  return { output, fullOutput, delaySamples };
 }
 
 /**
- * Zero-phase forward-backward biquad filtering with odd/even reflection padding
- * to eliminate group-delay distortion while squaring the magnitude selectivity.
+ * Applies an arbitrary complex frequency response H(f) to a signal of any length N.
+ * Uses exact N-pt FFT up to 32,768 samples and radix-2 Overlap-Save (16,384-pt, 50% overlap) for long recordings.
  */
-export function runZeroPhaseBiquadCascade(
-  input: Float64Array,
-  sections: BiquadSection[],
-  padLen = 512,
+export function applyComplexFreqTransfer(
+  samples: Float64Array,
+  sampleRate: number,
+  evalH: (signedFreqHz: number, absFreqHz: number, df: number) => { re: number; im: number }
 ): Float64Array {
-  const n = input.length;
+  const n = samples.length;
   if (n === 0) return new Float64Array(0);
-  const pad = Math.min(padLen, Math.max(16, n - 1));
-  const padded = new Float64Array(n + 2 * pad);
 
-  const first = input[0];
-  const last = input[n - 1];
-  for (let i = 0; i < pad; i++) {
-    padded[i] = 2 * first - input[pad - i];
-  }
-  padded.set(input, pad);
-  for (let i = 0; i < pad; i++) {
-    padded[pad + n + i] = 2 * last - input[n - 2 - i];
+  if (n <= 32768) {
+    // Use smooth mirror-tapered Radix-2 padding when endpoints jump OR for large non-power-of-2 arrays
+    // (eliminates Bluestein 65536 overhead ~6x faster while suppressing edge Gibbs ringing)
+    const isPow2 = (n & (n - 1)) === 0;
+    const endJump = Math.abs(samples[0] - samples[n - 1]);
+    let maxA = 0;
+    for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 64))) {
+      const a = Math.abs(samples[i]);
+      if (a > maxA) maxA = a;
+    }
+    const edgeStep0 = n > 1 ? Math.abs(samples[1] - samples[0]) : 0;
+    const edgeStepN = n > 1 ? Math.abs(samples[n - 1] - samples[n - 2]) : 0;
+    const isBasebandStepJump =
+      endJump > 0.12 * Math.max(1e-6, maxA) && Math.max(edgeStep0, edgeStepN) < 0.15 * Math.max(1e-6, maxA);
+    if (isBasebandStepJump || (!isPow2 && n > 8192)) {
+      const pad = Math.min(1024, Math.max(128, Math.floor(n / 8)));
+      let fftLen = 1;
+      while (fftLen < n + 2 * pad) fftLen *= 2;
+      let sum = 0;
+      for (let i = 0; i < n; i++) sum += samples[i];
+      const dc = sum / n;
+      const padded = new Float64Array(fftLen);
+      padded.fill(dc);
+      padded.set(samples, pad);
+      // Smooth even mirror reflection tapered to DC eliminates endpoint step discontinuities
+      for (let p = 1; p <= pad; p++) {
+        const taper = 0.5 * (1 + Math.cos((Math.PI * p) / pad));
+        const lIdx = Math.min(n - 1, p);
+        const rIdx = Math.max(0, n - 1 - p);
+        padded[pad - p] = dc + (samples[lIdx] - dc) * taper;
+        if (pad + n - 1 + p < fftLen) {
+          padded[pad + n - 1 + p] = dc + (samples[rIdx] - dc) * taper;
+        }
+      }
+      const { re, im } = fft(padded);
+      const df = sampleRate / fftLen;
+      const half = fftLen / 2;
+      for (let k = 0; k < fftLen; k++) {
+        const signedK = k <= half ? k : k - fftLen;
+        const f = signedK * df;
+        const h = evalH(f, Math.abs(f), df);
+        const r = re[k];
+        const i = im[k];
+        re[k] = r * h.re - i * h.im;
+        im[k] = r * h.im + i * h.re;
+      }
+      return ifft(re, im).re.slice(pad, pad + n);
+    }
+
+    const { re, im } = fft(samples);
+    const df = sampleRate / n;
+    const half = Math.floor(n / 2);
+    for (let k = 0; k < n; k++) {
+      const signedK = k <= half ? k : k - n;
+      const f = signedK * df;
+      const h = evalH(f, Math.abs(f), df);
+      const r = re[k];
+      const i = im[k];
+      re[k] = r * h.re - i * h.im;
+      im[k] = r * h.im + i * h.re;
+    }
+    return ifft(re, im).re;
   }
 
-  const fwd = runBiquadCascade(padded, sections);
-  const revIn = new Float64Array(fwd.length);
-  for (let i = 0; i < fwd.length; i++) {
-    revIn[i] = fwd[fwd.length - 1 - i];
+  // Overlap-Save with 16384-pt Radix-2 FFT (4096 left pad + 8192 valid hop + 4096 right pad)
+  const fftSize = 16384;
+  const pad = 4096;
+  const hop = 8192;
+  const df = sampleRate / fftSize;
+  const hRe = new Float64Array(fftSize);
+  const hIm = new Float64Array(fftSize);
+  const half = fftSize / 2;
+  for (let k = 0; k < fftSize; k++) {
+    const signedK = k <= half ? k : k - fftSize;
+    const f = signedK * df;
+    const h = evalH(f, Math.abs(f), df);
+    hRe[k] = h.re;
+    hIm[k] = h.im;
   }
-  const revOut = runBiquadCascade(revIn, sections);
 
   const out = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    out[i] = revOut[revOut.length - 1 - (pad + i)];
+  const blockBuf = new Float64Array(fftSize);
+  for (let start = 0; start < n; start += hop) {
+    blockBuf.fill(0);
+    const srcFrom = start - pad;
+    const copyStart = Math.max(0, srcFrom);
+    const copyEnd = Math.min(n, srcFrom + fftSize);
+    for (let idx = copyStart; idx < copyEnd; idx++) {
+      blockBuf[idx - srcFrom] = samples[idx];
+    }
+
+    const { re, im } = fft(blockBuf);
+    for (let k = 0; k < fftSize; k++) {
+      const r = re[k];
+      const i = im[k];
+      const hr = hRe[k];
+      const hi = hIm[k];
+      re[k] = r * hr - i * hi;
+      im[k] = r * hi + i * hr;
+    }
+    const timeSeg = ifft(re, im).re;
+    const validCount = Math.min(hop, n - start);
+    for (let j = 0; j < validCount; j++) {
+      out[start + j] = timeSeg[pad + j];
+    }
   }
+
   return out;
 }
 
 /**
- * Single-sample biquad filter helper for real-time closed-loop processing (Costas I/Q arms).
+ * Fast frequency-domain ideal/smooth filtering (zero-phase) preserving exact length N.
+ * Uses smooth raised-cosine transition if transitionHz > 0 to avoid ringing.
  */
-export class Streaming2ndOrderLpf {
-  private b0: number;
-  private b1: number;
-  private b2: number;
-  private a1: number;
-  private a2: number;
-  private x1 = 0;
-  private x2 = 0;
-  private y1 = 0;
-  private y2 = 0;
+export function applyFreqFilter(
+  samples: Float64Array,
+  sampleRate: number,
+  options: {
+    type: 'lowpass' | 'bandpass' | 'highpass' | 'vsb';
+    fLow?: number;
+    fHigh?: number;
+    fc?: number;
+    vestigeHz?: number;
+    sideband?: 'usb' | 'lsb';
+    transitionHz?: number;
+  }
+): Float64Array {
+  const n = samples.length;
+  if (n === 0) return new Float64Array(0);
 
-  constructor(sampleRateHz: number, cutoffHz: number) {
-    const safeCutoff = Math.max(10, Math.min(0.42 * sampleRateHz, cutoffHz));
-    const K = Math.tan((Math.PI * safeCutoff) / sampleRateHz);
-    const K2 = K * K;
-    const norm = 1 / (1 + Math.SQRT2 * K + K2);
-    this.b0 = K2 * norm;
-    this.b1 = 2 * this.b0;
-    this.b2 = this.b0;
-    this.a1 = 2 * (K2 - 1) * norm;
-    this.a2 = (1 - Math.SQRT2 * K + K2) * norm;
+  return applyComplexFreqTransfer(samples, sampleRate, (_f, absF, df) => {
+    const trans = Math.max(df, options.transitionHz ?? df * 2);
+
+    const smoothStep = (freq: number, edge: number, rising: boolean): number => {
+      const halfT = trans * 0.5;
+      if (rising) {
+        if (freq <= edge - halfT) return 0;
+        if (freq >= edge + halfT) return 1;
+        return 0.5 * (1 - Math.cos((Math.PI * (freq - (edge - halfT))) / trans));
+      } else {
+        if (freq <= edge - halfT) return 1;
+        if (freq >= edge + halfT) return 0;
+        return 0.5 * (1 + Math.cos((Math.PI * (freq - (edge - halfT))) / trans));
+      }
+    };
+
+    let gain = 1;
+    if (options.type === 'lowpass') {
+      const fCut = options.fHigh ?? options.fLow ?? sampleRate * 0.25;
+      gain = smoothStep(absF, fCut, false);
+    } else if (options.type === 'highpass') {
+      const fCut = options.fLow ?? 100;
+      gain = smoothStep(absF, fCut, true);
+    } else if (options.type === 'bandpass') {
+      const f1 = options.fLow ?? 0;
+      const f2 = options.fHigh ?? sampleRate * 0.4;
+      gain = smoothStep(absF, f1, true) * smoothStep(absF, f2, false);
+    } else if (options.type === 'vsb') {
+      const fc = options.fc ?? 1000;
+      const fv = Math.max(df, options.vestigeHz ?? 150);
+      const sb = options.sideband ?? 'usb';
+      const offset = sb === 'usb' ? absF - fc : fc - absF;
+      if (offset <= -fv) {
+        gain = 0;
+      } else if (offset >= fv) {
+        const maxSide = options.fHigh ?? fc * 0.8;
+        gain = offset <= maxSide ? 1 : smoothStep(offset, maxSide, false);
+      } else {
+        gain = 0.5 + 0.5 * Math.sin((Math.PI * offset) / (2 * fv));
+      }
+    }
+
+    return { re: gain, im: 0 };
+  });
+}
+
+export interface FrequencyResponseResult {
+  frequencies: Float64Array;
+  magnitude: Float64Array;
+  magnitudeDb: Float64Array;
+  phaseRad: Float64Array;
+  groupDelaySec: Float64Array;
+}
+
+/**
+ * Computes H(f), |H(f)|, angle(H(f)), and Group Delay tau_g(f) = -d(phi)/d(omega)
+ * for any impulse response h[n].
+ */
+export function computeFilterResponse(
+  h: Float64Array,
+  sampleRate: number,
+  numBins = 512
+): FrequencyResponseResult {
+  const nFreq = numBins;
+  const frequencies = new Float64Array(nFreq);
+  const magnitude = new Float64Array(nFreq);
+  const magnitudeDb = new Float64Array(nFreq);
+  const phaseRad = new Float64Array(nFreq);
+  const groupDelaySec = new Float64Array(nFreq);
+
+  for (let k = 0; k < nFreq; k++) {
+    const f = (k / (nFreq - 1)) * (sampleRate / 2);
+    frequencies[k] = f;
+    const omega = (2 * Math.PI * f) / sampleRate;
+    let re = 0;
+    let im = 0;
+    for (let n = 0; n < h.length; n++) {
+      re += h[n] * Math.cos(omega * n);
+      im -= h[n] * Math.sin(omega * n);
+    }
+    const mag = Math.hypot(re, im);
+    magnitude[k] = mag;
+    magnitudeDb[k] = 20 * Math.log10(Math.max(mag, 1e-8));
+    phaseRad[k] = Math.atan2(im, re);
   }
 
-  step(x0: number): number {
-    const y0 =
-      this.b0 * x0 +
-      this.b1 * this.x1 +
-      this.b2 * this.x2 -
-      this.a1 * this.y1 -
-      this.a2 * this.y2;
-    this.x2 = this.x1;
-    this.x1 = x0;
-    this.y2 = this.y1;
-    this.y1 = y0;
-    return y0;
+  // Unwrap phase and differentiate for group delay
+  const unwrapped = new Float64Array(nFreq);
+  unwrapped[0] = phaseRad[0];
+  for (let k = 1; k < nFreq; k++) {
+    let diff = phaseRad[k] - phaseRad[k - 1];
+    while (diff > Math.PI) diff -= 2 * Math.PI;
+    while (diff < -Math.PI) diff += 2 * Math.PI;
+    unwrapped[k] = unwrapped[k - 1] + diff;
   }
+
+  const df = sampleRate / 2 / (nFreq - 1);
+  const dOmega = 2 * Math.PI * df;
+  for (let k = 1; k < nFreq - 1; k++) {
+    groupDelaySec[k] = -0.5 * (unwrapped[k + 1] - unwrapped[k - 1]) / dOmega;
+  }
+  groupDelaySec[0] = groupDelaySec[1] ?? 0;
+  groupDelaySec[nFreq - 1] = groupDelaySec[nFreq - 2] ?? 0;
+
+  return { frequencies, magnitude, magnitudeDb, phaseRad: unwrapped, groupDelaySec };
+}
+
+/**
+ * First-order pre-emphasis / de-emphasis filter in frequency domain for clean zero-aliasing accuracy.
+ * Pre-emphasis: H(f) = 1 + j * 2*pi*f * tau
+ * De-emphasis: H(f) = 1 / (1 + j * 2*pi*f * tau)
+ */
+export function applyEmphasisFilter(
+  samples: Float64Array,
+  sampleRate: number,
+  tauSeconds: number,
+  mode: 'pre' | 'de'
+): Float64Array {
+  const n = samples.length;
+  if (n === 0 || tauSeconds <= 0) return new Float64Array(samples);
+  return applyComplexFreqTransfer(samples, sampleRate, (f) => {
+    const wTau = 2 * Math.PI * f * tauSeconds;
+    if (mode === 'pre') {
+      return { re: 1, im: wTau };
+    }
+    const denom = 1 + wTau * wTau;
+    return { re: 1 / denom, im: -wTau / denom };
+  });
 }
